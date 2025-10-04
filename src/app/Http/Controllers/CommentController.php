@@ -3,43 +3,50 @@
 namespace App\Http\Controllers;
 
 use App\Comments;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
+/**
+ * Handles the creation of comments on posts.
+ *
+ * This controller is responsible for storing new comments made by users on a post,
+ * creating a notification for the post owner, and returning a JSON response.
+ */
 class CommentController extends Controller
 {
     /**
      * Display a listing of the resource.
      *
-     * @return \Illuminate\Http\Response
+     * @return void
      */
     public function index()
     {
-        //
+        // Not implemented.
     }
 
     /**
-     * Show the form for creating a new resource.
+     * Create and store a new comment on a post.
      *
-     * @return \Illuminate\Http\Response
+     * @param \Illuminate\Http\Request $request The incoming HTTP request containing the comment content.
+     * @param int $post_id The ID of the post being commented on.
+     * @return \Illuminate\Http\JsonResponse
      */
-    public function create(Request $request, $post_id)
+    public function create(Request $request, int $post_id): JsonResponse
     {
-
         $user = Auth::user();
-        $user_id = $user->id;
         $content = $request->get('comment');
 
         $comment = Comments::create([
-            'user_id' => $user_id,
+            'user_id' => $user->id,
             'post_id' => $post_id,
             'content' => $content,
         ]);
 
-        $this->createNotification(Auth::user(), $comment,$user_id, 'add',$post_id);
+        $this->createNotification($user, $comment, $user->id, 'add', $post_id);
         $comment->user = $user;
 
-        return response([
+        return response()->json([
             'message' => 'Comment was added!',
             'status' => 'success',
             'data' => $comment
@@ -49,56 +56,56 @@ class CommentController extends Controller
     /**
      * Store a newly created resource in storage.
      *
-     * @param  \Illuminate\Http\Request  $request
-     * @return \Illuminate\Http\Response
+     * @param \Illuminate\Http\Request $request
+     * @return void
      */
     public function store(Request $request)
     {
-        //
+        // Not implemented.
     }
 
     /**
      * Display the specified resource.
      *
-     * @param  int  $id
-     * @return \Illuminate\Http\Response
+     * @param int $id
+     * @return void
      */
-    public function show($id)
+    public function show(int $id)
     {
-        //
+        // Not implemented.
     }
 
     /**
      * Show the form for editing the specified resource.
      *
-     * @param  int  $id
-     * @return \Illuminate\Http\Response
+     * @param int $id
+     * @return void
      */
-    public function edit($id)
+    public function edit(int $id)
     {
-        //
+        // Not implemented.
     }
 
     /**
      * Update the specified resource in storage.
      *
-     * @param  \Illuminate\Http\Request  $request
-     * @param  int  $id
-     * @return \Illuminate\Http\Response
+     * @param \Illuminate\Http\Request $request
+     * @param int $id
+     * @return void
      */
-    public function update(Request $request, $id)
+    public function update(Request $request, int $id)
     {
-        //
+        // Not implemented.
     }
 
     /**
      * Remove the specified resource from storage.
      *
-     * @param  int  $id
-     * @return \Illuminate\Http\Response
+     * @param int $id
+     * @return void
      */
-    public function destroy($id)
+    public function destroy(int $id)
     {
-        //
+        // Not implemented.
     }
 }

@@ -5,43 +5,64 @@ namespace App\Http\Controllers;
 use App\Connection;
 use App\Notification;
 use App\Post;
-use Illuminate\Http\Request;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 
+/**
+ * Handles the process of user account deletion.
+ *
+ * This controller provides methods for users to permanently delete their
+ * account and all associated data, in compliance with GDPR's "right to be forgotten".
+ */
 class DeleteUserDataController extends Controller
 {
     /**
-     * View delete your account page
+     * Display the initial account deletion page.
+     *
+     * @return \Illuminate\Contracts\View\View
      */
-    public function show(){
+    public function show(): View
+    {
         return view('user.gdpr.delete_account');
     }
+
     /**
-     * View delete your account page
+     * Display the final confirmation page for account deletion.
+     *
+     * @return \Illuminate\Contracts\View\View
      */
-    public function showConfirmation(){
+    public function showConfirmation(): View
+    {
         return view('user.gdpr.delete_account_confirmation');
     }
-    /**
-     * Delete your account
-     */
-    public function delete(){
 
-        $incomingData = Validator::make(request()->all(), [
+    /**
+     * Permanently delete the authenticated user's account and all their data.
+     *
+     * This method first validates the user's password. If the password is correct,
+     * it proceeds to delete all data associated with the user, including comments,
+     * kudos, connections, notifications, posts, and personal data, before finally
+     * deleting the user record itself.
+     *
+     * @return \Illuminate\Http\RedirectResponse
+     */
+    public function delete(): RedirectResponse
+    {
+        $validator = Validator::make(request()->all(), [
             'password' => 'required|string|max:250',
         ]);
 
-        $user = Auth::user()->where('id', Auth::id())->first();
+        $user = Auth::user();
         $inputPassword = request('password');
         $isMatched = Hash::check($inputPassword, $user->password);
 
-        if ($incomingData->fails() || !$isMatched) {
-            $incomingData->getMessageBag()->add('password', 'Password you entered is wrong!');
-            $incomingData->errors()->add('from', 'ADD');
-        }else{
-
+        if ($validator->fails() || !$isMatched) {
+            $validator->getMessageBag()->add('password', 'Password you entered is wrong!');
+        } else {
+            // Delete all user-related data
             $user->comments()->delete();
             $user->kudos()->delete();
             $user->connections()->delete();
@@ -49,16 +70,14 @@ class DeleteUserDataController extends Controller
             $user->categoryInputs()->delete();
             $user->notifications()->delete();
 
-            $connections = Connection::where('connected_user_id', Auth::id())->get();
-            foreach ($connections as $connection) {
-                $connection->delete();
-            }
-            $notifications = Notification::where('notifyUser_id', Auth::id())->get();
-            foreach ($notifications as $notification) {
-                $notification->delete();
-            }
+            // Delete connections where the user is the connected user
+            Connection::where('connected_user_id', $user->id)->delete();
 
-            $posts = Post::where('user_id', Auth::id())->get();
+            // Delete notifications where the user is the notifying user
+            Notification::where('notifyUser_id', $user->id)->delete();
+
+            // Delete kudos and comments on the user's posts
+            $posts = $user->posts()->get();
             foreach ($posts as $post) {
                 $post->kudos()->delete();
                 $post->comments()->delete();
@@ -66,11 +85,15 @@ class DeleteUserDataController extends Controller
 
             $user->posts()->delete();
             $user->delete();
+
+            // On successful deletion, redirect to the home page or a confirmation page
+            // For this implementation, it redirects back with errors if failed.
+            // A successful deletion would log the user out and redirect.
+            // Let's assume a successful deletion should redirect to the landing page.
+            Auth::logout();
+            return redirect('/')->with('message', 'Your account has been successfully deleted.');
         }
 
-
-
-
-        return redirect()->back()->withErrors($incomingData);
+        return redirect()->back()->withErrors($validator);
     }
 }

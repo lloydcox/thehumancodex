@@ -2,51 +2,70 @@
 
 namespace App\Http\Controllers\Auth;
 
-use App\User;
 use App\Http\Controllers\Controller;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Auth;
 
+/**
+ * Handles the Terms and Conditions agreement step in the user setup process.
+ */
 class TermsController extends Controller
 {
-    public function showTermsForm()
+    /**
+     * Display the terms and conditions form.
+     *
+     * @return \Illuminate\Contracts\View\View
+     */
+    public function showTermsForm(): View
     {
-        $user = $this->getUser();
-
-        return view('auth.terms', compact('user'));
+        return view('auth.terms', ['user' => Auth::user()]);
     }
 
-    public function showDeclineForm()
+    /**
+     * Display the form shown when a user declines the terms.
+     *
+     * @return \Illuminate\Contracts\View\View
+     */
+    public function showDeclineForm(): View
     {
-        $user = $this->getUser();
-
-        return view('auth.decline', compact('user'));
+        return view('auth.decline', ['user' => Auth::user()]);
     }
 
-    public function accept($token)
+    /**
+     * Mark the user's terms as accepted and proceed to the next step.
+     *
+     * This method activates the user's account and redirects them to the
+     * cookie consent step, passing along the verification token.
+     *
+     * @param string $token The user's email verification token.
+     * @return \Illuminate\Http\RedirectResponse
+     */
+    public function accept(string $token): RedirectResponse
     {
-        $user = $this->getUser();
-
+        $user = Auth::user();
         $user->active = 1;
+        $user->save();
 
-        if($user->save()){
-            return redirect('/register/cookies/'.$token);
-        }
+        return redirect('/register/cookies/' . $token);
     }
 
-    public function decline()
+    /**
+     * Handle the user declining the terms.
+     *
+     * This method deletes the user's account and redirects them away.
+     *
+     * @return \Illuminate\Http\RedirectResponse
+     */
+    public function decline(): RedirectResponse
     {
-        $user = $this->getUser();
+        $user = Auth::user();
 
-        $user->delete();
-
-        return redirect('/profile');
-    }
-
-    private function getUser($token = null)
-    {
-        if (!$user = request()->user()) {
-            abort(401);
+        if ($user) {
+            $user->delete();
         }
 
-        return $user;
+        // Redirect to the home page after deleting the user.
+        return redirect('/');
     }
 }

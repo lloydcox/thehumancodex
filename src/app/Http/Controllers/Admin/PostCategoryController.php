@@ -2,98 +2,116 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Post;
-use App\PostCategory;
-use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
+use App\PostCategory;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
+/**
+ * Manages Post Categories in the admin panel.
+ *
+ * This controller handles the creation, display, updating, and deletion of
+ * post categories, which are used to classify user posts.
+ */
 class PostCategoryController extends Controller
 {
-
     /**
-     * Show admin post categories page
+     * Display a listing of the post categories.
+     *
+     * @return \Illuminate\Contracts\View\View
      */
-    public function show() {
+    public function show(): View
+    {
         return view('admin.pages.post_categories', [
             'post_categories' => PostCategory::all()
         ]);
     }
 
     /**
-     * Show admin add new post category page
+     * Show the form for creating a new post category.
+     *
+     * @return \Illuminate\Contracts\View\View
      */
-    public function showPostCategoryForm() {
+    public function showPostCategoryForm(): View
+    {
         return view('admin.pages.add_new_post_category');
     }
 
     /**
-     * Show admin edit post category page
+     * Show the form for editing the specified post category.
+     *
+     * @param \App\PostCategory $postCategory The category to edit.
+     * @return \Illuminate\Contracts\View\View
      */
-    public function showEditPostCategoryFrom($id) {
-        $postCategory = PostCategory::find((int)$id);
+    public function showEditPostCategoryFrom(PostCategory $postCategory): View
+    {
         return view('admin.pages.edit_post_category', [
             'postCategory' => $postCategory
         ]);
     }
 
     /**
-     * Edit Post category
+     * Update the specified post category in storage.
+     *
+     * @param \Illuminate\Http\Request $request
+     * @param \App\PostCategory $postCategory The category to update.
+     * @return \Illuminate\Http\RedirectResponse
      */
-    public function editPostCategory(){
-        $incomingData = Validator::make(request()->all(), [
-            'title' => 'required|string|max:250',
+    public function editPostCategory(Request $request, PostCategory $postCategory): RedirectResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'title' => 'required|string|max:250|unique:post_categories,title,' . $postCategory->id,
             'description' => 'nullable|string|max:250',
-            'color_code' => 'required|string'
+            'color_code' => 'required|string|max:255'
         ]);
-        if ($incomingData->fails()) {
-            return  redirect()->back()->withErrors($incomingData);
-        }else{
-            $toUpdate = [
-                'title' => request('title'),
-                'description' => request('description') ? request('description') : null,
-                'color_code' => request('color_code'),
-            ];
-            PostCategory::where('id', request('id'))->update($toUpdate);
-            return redirect('/admin/post-categories');
+
+        if ($validator->fails()) {
+            return redirect()->back()->withErrors($validator)->withInput();
         }
+
+        $postCategory->update($validator->validated());
+        return redirect()->route('admin.post-categories.show')->with('success', 'Category updated successfully.');
     }
 
     /**
-     * Add new post category
+     * Store a newly created post category in storage.
+     *
+     * @param \Illuminate\Http\Request $request
+     * @return \Illuminate\Http\RedirectResponse
      */
-    public function store() {
-        $incomingData = Validator::make(request()->all(), [
-            'title' => 'required|string|max:250',
+    public function store(Request $request): RedirectResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'title' => 'required|string|max:250|unique:post_categories,title',
             'description' => 'nullable|string|max:250',
-            'color_code' => 'required|string'
+            'color_code' => 'required|string|max:255'
         ]);
-        if ($incomingData->fails()) {
-            $incomingData->errors()->add('from', 'ADD');
-            return  redirect()->back()->withErrors($incomingData);
-        }else{
-            $toInsert = [
-                'title' => request()->has('title')? request('title') : null,
-                'description' => request()->has('description')? request('description') : null,
-                'color_code' => request()->has('color_code')? request('color_code') : null
-            ];
-           PostCategory::create($toInsert);
-           return redirect('/admin/post-categories');
+
+        if ($validator->fails()) {
+            return redirect()->back()->withErrors($validator)->withInput();
         }
+
+        PostCategory::create($validator->validated());
+        return redirect()->route('admin.post-categories.show')->with('success', 'Category created successfully.');
     }
 
     /**
-     * Delete post category
+     * Remove the specified post category from storage.
+     *
+     * The category can only be deleted if it is not currently associated with any posts.
+     *
+     * @param \App\PostCategory $postCategory The category to delete.
+     * @return \Illuminate\Http\RedirectResponse
      */
-    public function delete() {
-        $activePostCount = Post::where('post_category_id', request('id'))->count();
-        if($activePostCount == 0){
-            PostCategory::where('id', request('id'))->delete();
-            return redirect('/admin/post-categories');
-        }else{
-            return redirect()->back()->with('error', 'There are THC posts that use this category. Please edit instead!');
+    public function delete(PostCategory $postCategory): RedirectResponse
+    {
+        if ($postCategory->posts()->exists()) {
+            return redirect()->back()->with('error', 'This category has posts associated with it and cannot be deleted.');
         }
+
+        $postCategory->delete();
+        return redirect()->route('admin.post-categories.show')->with('success', 'Category deleted successfully.');
     }
-
-
 }

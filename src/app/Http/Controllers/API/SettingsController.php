@@ -3,186 +3,202 @@
 namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\Controller;
-use App\UserCategoryInput;
-use Illuminate\Http\Request;
 use App\Services\AvatarUploader;
+use App\UserCategoryInput;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 
+/**
+ * Handles API requests for updating user settings.
+ *
+ * This controller provides endpoints for updating a user's avatar, profile information,
+ * email address, and password.
+ */
 class SettingsController extends Controller
 {
-    public function updateAvatar(Request $request, AvatarUploader $avatarUploader)
+    /**
+     * Update the authenticated user's avatar.
+     *
+     * @param \Illuminate\Http\Request $request The request containing the base64-encoded image.
+     * @param \App\Services\AvatarUploader $avatarUploader The service responsible for handling the avatar upload.
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function updateAvatar(Request $request, AvatarUploader $avatarUploader): JsonResponse
     {
         try {
             $user = $request->user();
             $image = $request->get('image');
             $avatar = $avatarUploader->upload($user, $image);
-
         } catch (\Exception $exception) {
-            return response([
+            return response()->json([
                 'message' => "We can't process this file. Try another one.",
                 'status' => 'error',
                 'data' => null
             ], 422);
         }
 
-        return response([
+        return response()->json([
             'message' => 'Avatar was successfully updated',
             'status' => 'success',
             'data' => $avatar
         ]);
     }
 
-    public function getProfile(Request $request)
+    /**
+     * Get the profile data for the authenticated user.
+     *
+     * @param \Illuminate\Http\Request $request
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function getProfile(Request $request): JsonResponse
     {
-        $user = $request->user()->toArray();
-        $data = array_only($user, [
-            'email',
-            'first_name',
-            'last_name',
-            'age',
-            'avatar',
-            'location',
-            'gender',
-            'description'
-        ]);
+        $user = $request->user();
+        $data = $user->only(['email', 'first_name', 'last_name', 'age', 'avatar', 'location', 'gender', 'description']);
 
-        return [
-            'message' => '',
+        return response()->json([
+            'message' => 'Profile data retrieved successfully.',
             'status' => 'success',
             'data' => $data
-        ];
+        ]);
     }
 
-    public function updateProfile(Request $request)
+    /**
+     * Update the authenticated user's profile information.
+     *
+     * @param \Illuminate\Http\Request $request
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function updateProfile(Request $request): JsonResponse
     {
-
-        $categoryInputs = $request->categoryInputs;
-
-        DB::beginTransaction();
-
-        $data = $request->only([
-            'first_name',
-            'last_name',
-            'age',
-            'location',
-            'gender',
-            'description'
-        ]);
-
-        $validator = Validator::make($data, [
+        $validator = Validator::make($request->all(), [
             'first_name' => 'required|string|max:255',
             'last_name' => 'required|string|max:255',
             'location' => 'required|string|max:255',
             'gender' => 'required|string|max:255',
             'description' => 'nullable|string',
+            'categoryInputs' => 'nullable|array'
         ]);
 
         if ($validator->fails()) {
-            return response([
-                'message' => 'Check form fields',
-                'status' => 'success',
-                'data' => $validator->messages()
-            ],422);
+            return response()->json([
+                'message' => 'Please check the form fields.',
+                'status' => 'error',
+                'data' => $validator->errors()
+            ], 422);
         }
 
-        $user = $request->user();
-        $user->update($data);
+        DB::beginTransaction();
+        try {
+            $user = $request->user();
+            $user->update($validator->validated());
 
-        foreach (['description'] as $field) {
-            $user->data()->updateOrCreate([
-                'code' => $field
-            ], [
-                'value' => isset($data[$field]) ? $data[$field] : ''
-            ]);
-        }
-        DB::commit();
+            // Update description in user_data table
+            $user->data()->updateOrCreate(
+                ['code' => 'description'],
+                ['value' => $request->input('description', '')]
+            );
 
-        if(request()->has('categoryInputs')){
-            $categoryInputs = request('categoryInputs');
-            foreach ($categoryInputs as $index => $categoryInput){
-                if($categoryInput !== null) {
-                    UserCategoryInput::updateOrCreate([
-                        'user_id' => Auth::id(),
-                        'post_category_id' => $index],
-                    ['input' => $categoryInput]);
+            // Update user category inputs
+            if ($request->has('categoryInputs')) {
+                foreach ($request->input('categoryInputs') as $index => $categoryInput) {
+                    if ($categoryInput !== null) {
+                        UserCategoryInput::updateOrCreate(
+                            ['user_id' => $user->id, 'post_category_id' => $index],
+                            ['input' => $categoryInput]
+                        );
+                    }
                 }
             }
+            DB::commit();
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json([
+                'message' => 'An error occurred while updating the profile.',
+                'status' => 'error',
+                'data' => $e->getMessage()
+            ], 500);
         }
 
-
-        return [
+        return response()->json([
             'message' => 'Profile was successfully updated',
             'status' => 'success',
             'data' => null
-        ];
+        ]);
     }
 
-    public function updateEmail(Request $request)
+    /**
+     * Update the authenticated user's email address.
+     *
+     * @param \Illuminate\Http\Request $request
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function updateEmail(Request $request): JsonResponse
     {
-        $data = $request->only(['email']);
-
-        $validator = Validator::make($data, [
-            'email' => 'required|email|max:255',
+        $validator = Validator::make($request->all(), [
+            'email' => 'required|email|max:255|unique:users,email,' . Auth::id(),
         ]);
 
         if ($validator->fails()) {
-            return response([
-                'message' => 'Check form fields',
-                'status' => 'success',
-                'data' => $validator->messages()
-            ],422);
+            return response()->json([
+                'message' => 'Please check the form fields.',
+                'status' => 'error',
+                'data' => $validator->errors()
+            ], 422);
         }
 
-        $user = $request->user();
-        $user->update($data);
+        $request->user()->update($validator->validated());
 
-        return [
+        return response()->json([
             'message' => 'Email was successfully updated',
             'redirect' => url('settings/account'),
             'status' => 'success',
             'data' => null
-        ];
+        ]);
     }
 
-    public function updatePassword(Request $request)
+    /**
+     * Update the authenticated user's password.
+     *
+     * @param \Illuminate\Http\Request $request
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function updatePassword(Request $request): JsonResponse
     {
-        $data = $request->only(['current_password', 'new_password', 'new_password_confirmation']);
-
-        $validator = Validator::make($data, [
+        $validator = Validator::make($request->all(), [
             'current_password' => 'required|string',
-            'new_password' => 'required|string|confirmed',
-            'new_password_confirmation' => 'required|string',
+            'new_password' => 'required|string|confirmed|min:6',
         ]);
 
         if ($validator->fails()) {
-            return response([
-                'message' => 'Check form fields',
-                'status' => 'success',
-                'data' => $validator->messages()
-            ],422);
+            return response()->json([
+                'message' => 'Please check the form fields.',
+                'status' => 'error',
+                'data' => $validator->errors()
+            ], 422);
         }
 
         $user = $request->user();
 
-        if (!Hash::check($data['current_password'], $user->password)) {
-            return response([
-                'message' => 'Check form fields',
-                'status' => 'success',
+        if (!Hash::check($request->input('current_password'), $user->password)) {
+            return response()->json([
+                'message' => 'The provided current password does not match our records.',
+                'status' => 'error',
                 'data' => ['current_password' => 'Current password is invalid.']
-            ],422);
+            ], 422);
         }
 
-        $user->password = bcrypt($data['new_password']);
+        $user->password = Hash::make($request->input('new_password'));
         $user->save();
 
-        return [
+        return response()->json([
             'message' => 'Password was successfully changed',
             'redirect' => url('settings/account'),
             'status' => 'success',
             'data' => null
-        ];
+        ]);
     }
 }

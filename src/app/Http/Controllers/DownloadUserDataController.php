@@ -3,209 +3,165 @@
 namespace App\Http\Controllers;
 
 use App\Post;
-use App\PostCategory;
 use App\UserDataDownloadRequest;
 use Barryvdh\DomPDF\Facade as PDF;
 use Carbon\Carbon;
-use DateTime;
-use Illuminate\Http\Request;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use ZipArchive;
 
+/**
+ * Handles user data download requests in compliance with GDPR.
+ *
+ * This controller provides functionality for users to select categories of their
+ * personal data, which is then compiled into PDF files, compressed into a
+ * single ZIP archive, and made available for download.
+ */
 class DownloadUserDataController extends Controller
 {
     /**
-     * View download your data page
+     * Display the page where users can select data to download.
+     *
+     * @return \Illuminate\Contracts\View\View
      */
-    public function show(){
+    public function show(): View
+    {
         return view('user.gdpr.download_data');
     }
 
     /**
-     * Download user requested data to a PDF
+     * Generate PDFs for requested data, zip them, and provide for download.
+     *
+     * This method processes the user's selection of data categories (moments,
+     * comments, kudos, profile). For each selected category, it fetches the
+     * relevant data, generates a PDF from a Blade view, and saves it temporarily.
+     * All generated PDFs are then added to a ZIP archive. The temporary PDFs are
+     * deleted, a record of the download request is created, and the ZIP file is
+     * returned to the user for download.
+     *
+     * @return \Symfony\Component\HttpFoundation\BinaryFileResponse|\Illuminate\Http\RedirectResponse
      * @throws \Exception
      */
-    public function printPDF(){
-
-        $pdfDirName = public_path().'/PDFs';
-        $zipDirName = public_path().'/ZIPs';
-        $dirNames = [$pdfDirName, $zipDirName];
-        foreach ($dirNames as $dirName){
+    public function printPDF(): BinaryFileResponse|RedirectResponse
+    {
+        $pdfDirName = public_path('PDFs');
+        $zipDirName = public_path('ZIPs');
+        foreach ([$pdfDirName, $zipDirName] as $dirName) {
             if (!is_dir($dirName)) {
-                mkdir($dirName);
+                mkdir($dirName, 0755, true);
             }
         }
 
         $requestedCategories = [];
 
-        $limit = Carbon::now()->subDay(1);
+        // Clean up previous download requests from the last 24 hours for the same user.
+        $limit = Carbon::now()->subDay();
         $existingFile = UserDataDownloadRequest::where('created_at', '>', $limit)
             ->where('user_id', Auth::id())->first();
 
-        if (!empty($existingFile)){
-            $zip = $existingFile->zip_file;
-            if (file_exists(public_path($zip))){
-                unlink(public_path($zip));
+        if ($existingFile) {
+            $zipPath = public_path($existingFile->zip_file);
+            if (file_exists($zipPath)) {
+                unlink($zipPath);
             }
             $existingFile->delete();
         }
 
-
-        if (request()->has('download_data_moments')){
+        // Generate PDF for 'Moments' (Posts) if requested.
+        if (request()->has('download_data_moments')) {
             $posts = Auth::user()->posts()->with('postCategory', 'comments.user', 'kudos.user', 'user')
                 ->orderBy('updated_at', 'DESC')->get();
             $groupedResult = [];
-            $tempDates = [];
-            foreach ($posts as $post){
+            foreach ($posts as $post) {
                 $date = Carbon::parse($post->date)->format('l jS \\of F Y');
-                if(!in_array($date, $tempDates)){
-                    array_push($tempDates, $date);
-                    $groupedResult[$date] = [
-                        $post
-                    ];
-                }else{
-                    array_push($groupedResult[$date], $post);
-                }
+                $groupedResult[$date][] = $post;
             }
-            // This  $data array will be passed to our PDF blade
-            $momentsData = [
-                'posts' => $groupedResult
-            ];
-
-            $pdf = PDF::loadView('user.gdpr.download_moments', $momentsData);
-            $output = $pdf->output();
-            file_put_contents('PDFs/moments.pdf', $output);
-            array_push($requestedCategories, 'Moments');
+            $pdf = PDF::loadView('user.gdpr.download_moments', ['posts' => $groupedResult]);
+            file_put_contents($pdfDirName . '/moments.pdf', $pdf->output());
+            $requestedCategories[] = 'Moments';
         }
 
-        if (request()->has('download_data_comments')){
-
+        // Generate PDF for 'Comments' if requested.
+        if (request()->has('download_data_comments')) {
             $comments = Auth::user()->comments()->with('user')
                 ->orderBy('updated_at', 'DESC')->get();
             $groupedResult = [];
-            $tempDates = [];
-            foreach ($comments as $index => $comment){
+            foreach ($comments as $index => $comment) {
                 $date = Carbon::parse($comment->updated_at)->format('l jS \\of F Y');
                 $post = Post::where('id', $comment->post_id)->with('postCategory', 'comments.user', 'kudos.user', 'user')->first();
-                if ($post){
-
-                    $comments[$index]->post = $post;
-                    if(!in_array($date, $tempDates)){
-                        array_push($tempDates, $date);
-                        $groupedResult[$date] = [
-                            $comment
-                        ];
-                    }else{
-                        array_push($groupedResult[$date], $comment);
-                    }
+                if ($post) {
+                    $comment->post = $post;
+                    $groupedResult[$date][] = $comment;
                 }
             }
-
-            $baseURL = url('/');
-            $commentsData = [
-                'comments' => $groupedResult,
-                'baseURL' => $baseURL
-            ];
-
-            $pdf = PDF::loadView('user.gdpr.download_comments', $commentsData);
-            $output = $pdf->output();
-            file_put_contents('PDFs/comments.pdf', $output);
-            array_push($requestedCategories, 'Comments');
+            $pdf = PDF::loadView('user.gdpr.download_comments', ['comments' => $groupedResult, 'baseURL' => url('/')]);
+            file_put_contents($pdfDirName . '/comments.pdf', $pdf->output());
+            $requestedCategories[] = 'Comments';
         }
 
-        if (request()->has('download_data_kudos')){
-
+        // Generate PDF for 'Kudos' if requested.
+        if (request()->has('download_data_kudos')) {
             $kudos = Auth::user()->kudos()->with('user')
                 ->orderBy('updated_at', 'DESC')->get();
             $groupedResult = [];
-            $tempDates = [];
-            foreach ($kudos as $index => $kudosItem){
+            foreach ($kudos as $index => $kudosItem) {
                 $date = Carbon::parse($kudosItem->updated_at)->format('l jS \\of F Y');
                 $post = Post::where('id', $kudosItem->post_id)->with('postCategory', 'comments.user', 'kudos.user', 'user')->first();
-                if ($post){
-                    $kudos[$index]->post = $post;
-                    if(!in_array($date, $tempDates)){
-                        array_push($tempDates, $date);
-                        $groupedResult[$date] = [
-                            $kudosItem
-                        ];
-                    }else{
-                        array_push($groupedResult[$date], $kudosItem);
-                    }
+                if ($post) {
+                    $kudosItem->post = $post;
+                    $groupedResult[$date][] = $kudosItem;
                 }
             }
-
-            $baseURL = url('/');
-            $kudosData = [
-                'kudos' => $groupedResult,
-                'baseURL' => $baseURL
-            ];
-
-            $pdf = PDF::loadView('user.gdpr.download_kudos', $kudosData);
-            $output = $pdf->output();
-            file_put_contents('PDFs/kudos.pdf', $output);
-            array_push($requestedCategories, 'Kudos');
+            $pdf = PDF::loadView('user.gdpr.download_kudos', ['kudos' => $groupedResult, 'baseURL' => url('/')]);
+            file_put_contents($pdfDirName . '/kudos.pdf', $pdf->output());
+            $requestedCategories[] = 'Kudos';
         }
 
-        if (request()->has('download_data_profile')){
-
-            $profile = Auth::user()->where('id', Auth::id())->with('data', 'categoryInputs')->first();
-
-            $publicPath = public_path();
-            $profileData = [
-                'profile' => $profile,
-                'public_path' =>$publicPath
-            ];
-
-            $pdf = PDF::loadView('user.gdpr.download_profile', $profileData);
-            $output = $pdf->output();
-            file_put_contents('PDFs/profile.pdf', $output);
-            array_push($requestedCategories, 'Profile');
+        // Generate PDF for 'Profile' data if requested.
+        if (request()->has('download_data_profile')) {
+            $profile = Auth::user()->load('data', 'categoryInputs');
+            $pdf = PDF::loadView('user.gdpr.download_profile', ['profile' => $profile, 'public_path' => public_path()]);
+            file_put_contents($pdfDirName . '/profile.pdf', $pdf->output());
+            $requestedCategories[] = 'Profile';
         }
 
-        $zip_file = $zipDirName.'/'.Auth::id().'-User-Data.zip';
-        $zip = new \ZipArchive();
-        $zip->open($zip_file, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        if (empty($requestedCategories)) {
+            return redirect()->back()->with('error', 'Please select at least one category to download.');
+        }
 
-        $path = public_path('PDFs');
-        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($path));
-        foreach ($files as $name => $file)
-        {
-            // We're skipping all sub-folders
+        // Create the ZIP archive.
+        $zip_file = $zipDirName . '/' . Auth::id() . '-UserData.zip';
+        $zip = new ZipArchive();
+        $zip->open($zip_file, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+
+        $path = $pdfDirName;
+        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($path, \RecursiveDirectoryIterator::SKIP_DOTS));
+        foreach ($files as $file) {
             if (!$file->isDir()) {
-                $filePath     = $file->getRealPath();
-
-                // extracting filename with substr/strlen
+                $filePath = $file->getRealPath();
                 $relativePath = 'MyUserData/' . substr($filePath, strlen($path) + 1);
-
                 $zip->addFile($filePath, $relativePath);
             }
         }
         $zip->close();
 
-        $deleteFilePaths = ['PDFs/comments.pdf', 'PDFs/moments.pdf', 'PDFs/kudos.pdf', 'PDFs/profile.pdf'];
-        foreach ($deleteFilePaths as $deleteFilePath){
-            if (file_exists($deleteFilePath)){
-                unlink($deleteFilePath);
+        // Clean up the individual PDF files.
+        foreach (scandir($pdfDirName) as $file) {
+            if ($file !== '.' && $file !== '..') {
+                unlink($pdfDirName . '/' . $file);
             }
         }
 
-        $requestedCategories = implode(', ', $requestedCategories);
-        $databaseUpdate = [
+        // Record the download request in the database.
+        UserDataDownloadRequest::create([
             'user_id' => Auth::id(),
-            'requested_categories' => $requestedCategories,
-            'zip_file' => 'ZIPs/'.Auth::id().'-User-Data.zip',
+            'requested_categories' => implode(', ', $requestedCategories),
+            'zip_file' => 'ZIPs/' . Auth::id() . '-UserData.zip',
             'status' => 'existing'
-        ];
+        ]);
 
-
-        if (!empty($requestedCategories)){
-            UserDataDownloadRequest::create($databaseUpdate);
-            return response()->download($zip_file);
-        }else{
-            return redirect()->back();
-        }
-
-
+        return response()->download($zip_file)->deleteFileAfterSend(true);
     }
 }

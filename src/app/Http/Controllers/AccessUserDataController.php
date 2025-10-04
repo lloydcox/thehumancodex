@@ -2,40 +2,51 @@
 
 namespace App\Http\Controllers;
 
-use App\Connection;
 use App\Post;
 use App\PostCategory;
 use Carbon\Carbon;
-use Illuminate\Http\Request;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Route;
 
+/**
+ * Handles GDPR-related requests for accessing user data.
+ *
+ * This controller provides methods for users to view their own data,
+ * such as their posts (moments), comments, kudos, and connections,
+ * in compliance with data access rights.
+ */
 class AccessUserDataController extends Controller
 {
     /**
-     * View access your data page
+     * Display the main page for data access options.
+     *
+     * @return \Illuminate\Contracts\View\View
      */
-    public function show(){
+    public function show(): View
+    {
         return view('user.gdpr.access_data');
     }
 
     /**
-     * Show moments data page
+     * Display the user's posts (moments), grouped by date.
+     *
+     * @return \Illuminate\Contracts\View\View
      */
-    public function showMoments() {
+    public function showMoments(): View
+    {
         $posts = Auth::user()->posts()->with('postCategory', 'comments.user', 'kudos.user', 'user')
             ->orderBy('updated_at', 'DESC')->get();
         $groupedResult = [];
         $tempDates = [];
-        foreach ($posts as $post){
+        foreach ($posts as $post) {
             $date = Carbon::parse($post->date)->format('Y-m-d');
-            if(!in_array($date, $tempDates)){
-                array_push($tempDates, $date);
+            if (!in_array($date, $tempDates)) {
+                $tempDates[] = $date;
                 $groupedResult[$date] = [
                     $post
                 ];
-            }else{
-                array_push($groupedResult[$date], $post);
+            } else {
+                $groupedResult[$date][] = $post;
             }
         }
 
@@ -47,26 +58,28 @@ class AccessUserDataController extends Controller
     }
 
     /**
-     * Show comments data page
+     * Display the user's comments, grouped by date.
+     *
+     * @return \Illuminate\Contracts\View\View
      */
-    public function showComments() {
+    public function showComments(): View
+    {
         $comments = Auth::user()->comments()->with('user')
             ->orderBy('updated_at', 'DESC')->get();
         $groupedResult = [];
         $tempDates = [];
-        foreach ($comments as $index => $comment){
+        foreach ($comments as $index => $comment) {
             $date = Carbon::parse($comment->updated_at)->format('Y-m-d');
             $post = Post::where('id', $comment->post_id)->with('postCategory', 'comments.user', 'kudos.user', 'user')->first();
-            if ($post){
-
+            if ($post) {
                 $comments[$index]->post = $post;
-                if(!in_array($date, $tempDates)){
-                    array_push($tempDates, $date);
+                if (!in_array($date, $tempDates)) {
+                    $tempDates[] = $date;
                     $groupedResult[$date] = [
                         $comment
                     ];
-                }else{
-                    array_push($groupedResult[$date], $comment);
+                } else {
+                    $groupedResult[$date][] = $comment;
                 }
             }
         }
@@ -79,25 +92,28 @@ class AccessUserDataController extends Controller
     }
 
     /**
-     * Show kudos data page
+     * Display the user's kudos, grouped by date.
+     *
+     * @return \Illuminate\Contracts\View\View
      */
-    public function showKudos() {
+    public function showKudos(): View
+    {
         $kudos = Auth::user()->kudos()->with('user')
             ->orderBy('updated_at', 'DESC')->get();
         $groupedResult = [];
         $tempDates = [];
-        foreach ($kudos as $index => $kudosItem){
+        foreach ($kudos as $index => $kudosItem) {
             $date = Carbon::parse($kudosItem->updated_at)->format('Y-m-d');
             $post = Post::where('id', $kudosItem->post_id)->with('postCategory', 'comments.user', 'kudos.user', 'user')->first();
-            if ($post){
+            if ($post) {
                 $kudos[$index]->post = $post;
-                if(!in_array($date, $tempDates)){
-                    array_push($tempDates, $date);
+                if (!in_array($date, $tempDates)) {
+                    $tempDates[] = $date;
                     $groupedResult[$date] = [
                         $kudosItem
                     ];
-                }else{
-                    array_push($groupedResult[$date], $kudosItem);
+                } else {
+                    $groupedResult[$date][] = $kudosItem;
                 }
             }
         }
@@ -110,22 +126,25 @@ class AccessUserDataController extends Controller
     }
 
     /**
-     * Show my connections
+     * Display the user's connections, grouped by date.
+     *
+     * @return \Illuminate\Contracts\View\View
      */
-    public function showConnections() {
+    public function showConnections(): View
+    {
         $connections = Auth::user()->connections()->accepted()->with('user')
             ->orderBy('updated_at', 'DESC')->get();
         $groupedResult = [];
         $tempDates = [];
-        foreach ($connections as $index => $connection){
+        foreach ($connections as $index => $connection) {
             $date = Carbon::parse($connection->updated_at)->format('Y-m-d');
-            if(!in_array($date, $tempDates)){
-                array_push($tempDates, $date);
+            if (!in_array($date, $tempDates)) {
+                $tempDates[] = $date;
                 $groupedResult[$date] = [
                     $connection->user
                 ];
-            }else{
-                array_push($groupedResult[$date], $connection->user);
+            } else {
+                $groupedResult[$date][] = $connection->user;
             }
         }
         return view('user.gdpr.access_connections', [

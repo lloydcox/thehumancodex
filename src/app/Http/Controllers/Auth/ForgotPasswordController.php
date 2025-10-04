@@ -5,15 +5,24 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Mail\PasswordReset;
 use App\User;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 
+/**
+ * Handles the "forgot password" functionality.
+ *
+ * This controller manages the process of sending a temporary password
+ * to a user who has forgotten their original password.
+ */
 class ForgotPasswordController extends Controller
 {
-
     /**
-     * Where to redirect users after login.
+     * The URI to redirect users to after a password reset request.
      *
      * @var string
      */
@@ -22,6 +31,9 @@ class ForgotPasswordController extends Controller
     /**
      * Create a new controller instance.
      *
+     * The 'guest' middleware is applied to prevent authenticated users
+     * from accessing these routes.
+     *
      * @return void
      */
     public function __construct()
@@ -29,78 +41,54 @@ class ForgotPasswordController extends Controller
         $this->middleware('guest');
     }
 
-    public function showLinkRequestForm()
+    /**
+     * Display the form to request a password reset link.
+     *
+     * @return \Illuminate\Contracts\View\View
+     */
+    public function showLinkRequestForm(): View
     {
         return view('auth.passwords.email');
     }
 
     /**
-     * Send a reset link to the given user.
+     * Send a temporary password to the given user.
      *
-     * @param  \Illuminate\Http\Request  $request
-     * @return \Illuminate\Http\RedirectResponse
-     */
-    public function sendResetLinkEmail(Request $request)
-    {
-        $email = $request->get('email');
-        $user = User::where('email', $email)->first();
-
-        // Validate email
-        if (!$this->emailIsValid($email)) {
-            return $this->sendResetLinkFailedResponse($request, 'passwords.user');
-        }
-
-        // Randomize password
-        $temporaryPassword = str_random(18);
-
-        // Send temporary password via email
-        Mail::to($user)->send(new PasswordReset($temporaryPassword));
-
-        // Set temporary user password
-        $user->password = bcrypt($temporaryPassword);
-        $user->save();
-
-        return $this->sendResetLinkResponse();
-    }
-
-    public function showResetInfo()
-    {
-        return view('auth.passwords.info');
-    }
-
-    /**
-     * Get the response for a successful password reset link.
+     * This method validates the email, generates a random temporary password,
+     * emails it to the user, updates the user's password in the database,
+     * and returns a JSON response indicating success.
      *
-     * @param  string  $response
-     * @return \Illuminate\Http\RedirectResponse
+     * @param \Illuminate\Http\Request $request
+     * @return \Illuminate\Http\JsonResponse
      */
-    protected function sendResetLinkResponse()
+    public function sendResetLinkEmail(Request $request): JsonResponse
     {
-        return response([
-            'redirect' => $this->redirectTo
-        ], 200);
-    }
-
-    /**
-     * Get the response for a failed password reset link.
-     *
-     * @param  \Illuminate\Http\Request
-     * @param  string  $response
-     * @return \Illuminate\Http\RedirectResponse
-     */
-    protected function sendResetLinkFailedResponse(Request $request, $response)
-    {
-        return response([
-            'message' => trans($response)
-        ], 422);
-    }
-
-    protected function emailIsValid($email)
-    {
-        $validator = Validator::make(compact('email'), [
-            'email' => 'required|exists:users'
+        $validator = Validator::make($request->all(), [
+            'email' => 'required|email|exists:users,email',
         ]);
 
-        return !$validator->fails();
+        if ($validator->fails()) {
+            return response()->json(['message' => $validator->errors()->first('email')], 422);
+        }
+
+        $user = User::where('email', $request->email)->first();
+        $temporaryPassword = Str::random(18);
+
+        Mail::to($user)->send(new PasswordReset($temporaryPassword));
+
+        $user->password = Hash::make($temporaryPassword);
+        $user->save();
+
+        return response()->json(['redirect' => $this->redirectTo], 200);
+    }
+
+    /**
+     * Display a page informing the user to check their email.
+     *
+     * @return \Illuminate\Contracts\View\View
+     */
+    public function showResetInfo(): View
+    {
+        return view('auth.passwords.info');
     }
 }

@@ -1,67 +1,85 @@
 <?php
-/**
- * Created by PhpStorm.
- * User: szyman
- * Date: 05.12.18
- * Time: 19:02
- */
 
 namespace App\Http\Controllers\API;
 
 use App\Connection;
 use App\Http\Controllers\Controller;
-use App\Notification;
 use App\User;
-use Illuminate\Http\Request;
-use App\RequestNotification;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
 
+/**
+ * Handles API requests for managing user connection requests.
+ */
 class RequestsController extends Controller
 {
-    public function requestsList(User $user)
+    /**
+     * Get a list of all pending connection requests for the authenticated user.
+     *
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function requestsList(): JsonResponse
     {
-        $data = Connection::allRequestFor($user);
+        $data = Connection::allRequestFor(Auth::user());
 
-        return [
-            'message' => '',
+        return response()->json([
+            'message' => 'Requests retrieved successfully.',
             'status' => 'success',
             'data' => $data
-        ];
+        ]);
     }
 
-    public function approveRequest(Connection $connection)
+    /**
+     * Approve a pending connection request.
+     *
+     * This method ensures the authenticated user is the one who received the request,
+     * updates the connection to be accepted, and creates a notification for the
+     * user who originally sent the request.
+     *
+     * @param \App\Connection $connection The connection request to approve.
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function approveRequest(Connection $connection): JsonResponse
     {
-        $res=$connection->update(['accepted' => true]);
-        $conn = Connection::addConnectionBetween($connection->invited, $connection->sender, ['accepted' => true]);
-
-        if($res){
-           Notification::create([
-               'user_id' => $connection->user_id,
-               'notifyUser_id' => $connection->user_id,
-               'post_id' => null,
-               'causer_id' => $connection->connected_user_id,
-               'causer_type' =>  get_class(Auth::user()),
-               'target_id' => Auth::id(),
-               'target_type' =>get_class($connection),
-               'action' => 'add'
-           ]);
+        // Ensure the authenticated user is the one receiving the request.
+        if ($connection->connected_user_id !== Auth::id()) {
+            return response()->json(['message' => 'Unauthorized'], 403);
         }
 
-        return [
+        $connection->update(['accepted' => true]);
+
+        // Notify the original sender that their request was accepted.
+        $this->createNotification($connection->invited, $connection, $connection->user_id, 'add', null);
+
+        return response()->json([
             'message' => 'You have a new connection! Nice!',
             'status' => 'success',
-            'data' => Connection::allRequestFor($connection->invited)
-        ];
+            'data' => Connection::allRequestFor(Auth::user())
+        ]);
     }
 
-    public function declineRequest(Connection $connection)
+    /**
+     * Decline and delete a pending connection request.
+     *
+     * This method ensures the authenticated user is the one who received the request
+     * before deleting it.
+     *
+     * @param \App\Connection $connection The connection request to decline.
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function declineRequest(Connection $connection): JsonResponse
     {
+        // Ensure the authenticated user is the one who can decline the request.
+        if ($connection->connected_user_id !== Auth::id()) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
         $connection->delete();
 
-        return [
-            'message' => 'Request was decline',
+        return response()->json([
+            'message' => 'Request was declined.',
             'status' => 'success',
-            'data' => Connection::allRequestFor($connection->invited)
-        ];
+            'data' => Connection::allRequestFor(Auth::user())
+        ]);
     }
 }

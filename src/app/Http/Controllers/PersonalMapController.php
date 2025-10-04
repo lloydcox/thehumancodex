@@ -2,59 +2,64 @@
 
 namespace App\Http\Controllers;
 
-use App\Post;
 use App\ViewPost;
-use Illuminate\Http\Request;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * Handles the display of the user's personal map.
+ *
+ * This controller gathers all of a user's posts, groups them by location,
+ * filters out posts that have already been marked as viewed, and then
+ * passes this structured data to the personal map view.
+ */
 class PersonalMapController extends Controller
 {
     /**
-     * Show personal map for users
-     * -----------------------------------------------------------------------------------------------------------------
+     * Show the personal map for the authenticated user.
+     *
+     * Fetches the user's posts, groups them by location, and filters out
+     * any posts that the user has already viewed. The resulting data,
+     * structured by location with associated posts, is then passed to the
+     * 'personal-map' view as a JSON string.
+     *
+     * @return \Illuminate\Contracts\View\View
      */
-    public function index(){
+    public function index(): View
+    {
         $user = Auth::user();
 
-        $ownPostLocations= DB::table('posts')->select('location',DB::raw('count(*)as total'))
-            ->where('user_id',Auth::id())->groupBy('location')->get();
+        $ownPostLocations = DB::table('posts')
+            ->select('location', DB::raw('count(*) as total'))
+            ->where('user_id', $user->id)
+            ->groupBy('location')
+            ->get();
 
-        $query = $user->posts()->with('postCategory', 'comments.user', 'kudos.user', 'user');
-        $userPosts = $query->get();
+        $userPosts = $user->posts()->with('postCategory', 'comments.user', 'kudos.user', 'user')->get();
 
-        $posts = $userPosts;
-        $locations = $ownPostLocations;
-
-        $post_vieweds=ViewPost::getViewedPosts(Auth::id());
+        $viewedPostIds = ViewPost::where('user_id', $user->id)->pluck('post_id')->all();
 
         $result = [];
 
-        foreach ($locations as $index => $location){
-            $locPosts = [];
-            foreach ($posts as $post){
-               if($location->location === $post->location){
-                $postViewed = false;
-                foreach ($post_vieweds as $post_viewed){
-                    if ($post['id'] === $post_viewed['post_id']){
-                        $postViewed = true;
-                    }
-                }
-                if(!$postViewed){
-                    $location->lat = $post->lat;
-                    $location->lng = $post->lng;
-                    array_push($locPosts, $post);
-                }
-               }
-            }
-            if(count($locPosts) > 0){
-                $location->total = count($locPosts);
-                array_push($result, [
+        foreach ($ownPostLocations as $location) {
+            $unviewedPosts = $userPosts->where('location', $location->location)
+                ->whereNotIn('id', $viewedPostIds)
+                ->values();
+
+            if ($unviewedPosts->isNotEmpty()) {
+                $firstPost = $unviewedPosts->first();
+                $location->lat = $firstPost->lat;
+                $location->lng = $firstPost->lng;
+                $location->total = $unviewedPosts->count();
+
+                $result[] = [
                     'location' => $location,
-                    'posts' => $locPosts
-                ]);
+                    'posts' => $unviewedPosts
+                ];
             }
         }
+
         return view('user.profile.personal-map', [
             'data' => json_encode($result)
         ]);

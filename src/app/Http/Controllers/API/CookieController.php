@@ -2,40 +2,46 @@
 
 namespace App\Http\Controllers\API;
 
-use App\UserCookieApproval;
-use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
+use App\UserCookieApproval;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
+/**
+ * Handles API requests related to user cookie consent.
+ */
 class CookieController extends Controller
 {
-    public function acceptCookies(Request $request)
+    /**
+     * Record the authenticated user's approval of cookie usage.
+     *
+     * This method finds an existing cookie approval record for the user or
+     * creates a new one, setting the status to 'Agreed' and updating the
+     * client's IP address.
+     *
+     * @param \Illuminate\Http\Request $request The incoming HTTP request.
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function acceptCookies(Request $request): JsonResponse
     {
         try {
-            $userCookieApproval = UserCookieApproval::where('user_id', Auth::id())->first();
-            if (is_null($userCookieApproval)){
-                $cookieApproval = new UserCookieApproval([
-                    'user_id' => Auth::id(),
-                    'client_ip'=> $request->ip(),
+            UserCookieApproval::updateOrCreate(
+                ['user_id' => Auth::id()],
+                [
+                    'client_ip' => $request->ip(),
                     'status' => 'Agreed'
-                ]);
-                $cookieApproval->save();
-            }else{
-                $userCookieApproval->client_ip = $request->ip();
-                $userCookieApproval->status = 'Agreed';
-                $userCookieApproval->save();
-            }
-
-
+                ]
+            );
         } catch (\Exception $exception) {
-            return response([
-                'message' => "Something bad happened!",
+            return response()->json([
+                'message' => "An unexpected error occurred while saving cookie preferences.",
                 'status' => 'error',
-                'data' => null
-            ], 422);
+                'data' => $exception->getMessage()
+            ], 500);
         }
 
-        return response([
+        return response()->json([
             'message' => 'Cookie Approval Updated',
             'status' => 'success',
             'data' => null
